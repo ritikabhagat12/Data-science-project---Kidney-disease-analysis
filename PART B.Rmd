@@ -1,0 +1,475 @@
+---
+title: "Part B"
+author: "Ritika"
+date: "2025-11-15"
+output:
+  pdf_document: default
+  html_document: default
+  word_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set("~/Desktop")
+```
+
+## Question 01
+
+## a) Load the Data
+
+
+```{r}
+getwd()
+```
+
+```{r}
+Kidney <- read.csv("KidneyData.csv")
+```
+
+## b) Structure and Summary
+
+```{r}
+str(Kidney)
+summary(Kidney)
+```
+## c) Making KidneyDisease a factor (0 = No, 1 = Yes)
+
+As logistic regression assume the response is a categorical variable, not a numeric one and Since KidneyDisease represents ‘presence’ or ‘absence’ of disease, it is conceptually a categorical outcome.
+
+```{r}
+Kidney$KidneyDisease <- as.factor(Kidney$KidneyDisease)
+table(Kidney$KidneyDisease)
+```
+
++ When I check correlations in the dataset:KidneyDisease is strongly related to ElectricConductivity and TotalDissolvedSolids (they are also highly correlated with each other, so picking only one to avoid strong multicollinearity).
+
++ There is also a moderate relationship with Turbidity and DissolvedOxygen.
+
++ So I’ll build the polynomial around ElectricConductivity and keep Turbidity and DissolvedOxygen as linear terms.
+
+## d) Polynomial logistic regression 
+
+```{r}
+model_poly <- glm(KidneyDisease ~ Age + BloodPressure + BMI + 
+                          poly(ElectricConductivity, 2) + poly(pH, 2) + 
+                          DissolvedOxygen + poly(Turbidity, 2) + 
+                          TotalDissolvedSolids + Humidity, family = binomial, data = Kidney)
+summary(model_poly)
+
+```
+## Interpretation 
+
++ The model includes variables with polynomial terms for ElectricConductivity, pH, and Turbidity, extending Part A’s linear model.
++ Intercept (20.51, p = 2.59e-07) is highly significant, providing a strong baseline.
++ BloodPressure (0.03746, p = 4.41e-05) and TotalDissolvedSolids (-0.03414, p = 2.75e-06) show significant linear effects, consistent with Part A.
++ Age (p = 0.217298) and BMI (p = 0.794613) are not significant.
++ ElectricConductivity’s first polynomial term (-100.8, p = 2.13e-09) indicates a strong negative linear effect, with a significant quadratic term (42.88, p = 6.29e-06) suggesting nonlinearity.
++ pH’s first term (-11.41, p = 0.002362) is significant, but the second (p = 0.339863) is not, indicating a primarily linear effect.
++ Turbidity’s first term (18.38, p = 2.09e-06) is highly significant, showing a nonlinear risk increase, while the second (p = 0.768328) is not.
++ DissolvedOxygen (-0.6759, p = 0.000415) is significant, while Humidity (p = 0.111473) is not.
++ Model fit improves with null deviance (519.21) dropping to residual deviance (246.19) on 487 df, and AIC (272.19) better than Part A’s 289.28, reflecting effective polynomial use..
+
+
+
+
+## Question 02
+
++ The logistic regression model predicts the log-odds of **KidneyDisease** using the equation from Question 1:
+
+**logit(P(KidneyDisease = 1)) = 20.51 - 0.01187 × Age + 0.03746 × BloodPressure + 0.00842 × BMI - 100.8 × poly(ElectricConductivity, 2) + 42.88 × poly(ElectricConductivity, 2) - 11.41 × poly(pH, 2) + 3.238 × poly(pH, 2) - 0.6759 × DissolvedOxygen + 18.38 × poly(Turbidity, 2) - 0.9879 × poly(Turbidity, 2) - 0.03414 × TotalDissolvedSolids - 0.02880 × Humidity**
+
+
+## Model Justification
+
++ The model is justified by its robust statistical performance.
++ Key predictors such as BloodPressure (p = 4.41e-05), TotalDissolvedSolids (p = 2.75e-06), and the polynomial terms for ElectricConductivity (p = 2.13e-09, 6.29e-06) and Turbidity (p = 2.09e-06) are highly significant, supporting their inclusion based on p-value criteria.
++ The polynomial terms for ElectricConductivity, pH, and Turbidity account for nonlinear relationships, a technique validated by the use of poly().
++ The residual deviance (246.19) is substantially lower than the null deviance (519.21), and the AIC (272.19) improves over Part A’s 289.28, indicating a better fit-complexity balance.
++ While some terms (e.g., Age, BMI, quadratic terms for pH and Turbidity) are not significant, their retention is reasonable given the overall model enhancement.
+
+
+## Question 03
+
+
+## a) Fit the Classification Tree to the dataset
+
+```{r}
+Kidney$KidneyDisease <- as.factor(Kidney$KidneyDisease)
+```
+
+
+```{r}
+library(tree)
+
+tree_model <- tree(KidneyDisease ~ ., data = Kidney)
+plot(tree_model)
+text(tree_model, pretty = 0)
+
+tree_pred <- predict(tree_model, type = "class")
+```
++ Interpretation: The above tree used 7 predictors (ElectricConductivity, TotalDissolvedSolids, pH, Turbidity, Cholesterol, BloodPressure, ArsenicConcentration) and produced 13 terminal nodes.
+This indicates that the model was capturing several interactions and non-linear splits.
+
+## b) Test the model accuracy
+
+```{r}
+summary(tree_model)
+```
+## c) Calculating misclassification error rate
+
+```{r}
+tab <- table(tree_pred, Kidney$KidneyDisease)
+
+misrate <- (tab[1,2] + tab[2,1]) / sum(tab)
+
+paste("Misclassification error rate is", misrate)
+```
+
+
+
+## d) Contrust the cross validation plot
+
+```{r}
+set.seed(1)
+cv_KidneyDisease <- cv.tree(tree_model, FUN = prune.misclass)
+names(cv_KidneyDisease)
+cv_KidneyDisease
+
+```
+
+
+
+```{r}
+plot(cv_KidneyDisease$size, cv_KidneyDisease$dev, type = "b")
+```
+## e) The output suggests that a smaller tree (size = 4) achieves the lowest deviance, making it the optimal tree size for pruning
+
+
+## f) Obtain the best classification tree by pruning
+
+```{r}
+prune.KD <- prune.misclass(tree_model, best = 4)
+prune.KD
+```
++ The pruned tree is much simpler and easier to interpret, using only ElectricConductivity, Turbidity, and BloodPressure as key splitting predictors.
+
+
+```{r}
+plot(prune.KD)
+text(prune.KD, pretty = 0)
+```
+
+## g) Test the model accuracy
+
+```{r}
+tree_pred <- predict(tree_model, type = "class")
+table(tree_pred, Kidney$KidneyDisease)
+```
+
++ The tree correctly classifies most observations, with only a small number of misclassified cases, indicating that the pruned tree performs reasonably well.
+
+
+
+## Model Evaluation
+
++ The pruned tree remains accurate and stable.
+
++ The decision boundaries are clean, and the misclassification rate is low.
+
++ The final model is less complex while maintaining good predictive power.
+
+Overall, the pruned tree generalizes better than the full unpruned tree and provides a clearer explanation of how KidneyDisease is predicted using water quality indicators.
+
+
+## Question 04
+
+## a) Resultant model and Interpretation
+
++ The final pruned classification tree contains 4 terminal nodes and uses three key predictors: ElectricConductivity, Turbidity, and BloodPressure. This pruned tree was selected because it provides the best balance between predictive accuracy and model simplicity.
+
+```{r}
+prune.KD
+```
++ ElectricConductivity is the primary variable separating high-risk vs low-risk individuals.
+
++ Turbidity and BloodPressure act as secondary refinements that separate risk levels within the higher-conductivity group.
+
++ The pruned tree is simpler than the original but maintains strong predictive power.
+
+## b) Terminal nodes
+
+## Terminal Node 1 (Predicts KidneyDisease = 1)
+
++ Rule: ElectricConductivity < 319.8
+
+## Interpretation:
+
++ Low electrical conductivity is strongly associated with kidney disease.
+
++ Approximately 96% of observations in this node are classified as diseased.
+
+## Terminal Node 2 (Predicts KidneyDisease = 0)
+
++ Rule: ElectricConductivity > 319.8, Turbidity < 1.005
+
+## Interpretation:
+
++ Higher conductivity combined with very low turbidity indicates low disease risk.
+
++ Around 83% of observations here are non-diseased.
+
+## Terminal Node 3 (Predicts KidneyDisease = 0)
+
++ Rule: ElectricConductivity > 319.8, Turbidity > 1.005, BloodPressure < 140
+
+## Interpretation:
+
++ Even with higher turbidity, normal blood pressure is associated with low kidney disease risk.
+
++ Around 92% of this node is non-diseased.
+
+## Terminal Node 4 (Predicts KidneyDisease = 1)
+
++ Rule: ElectricConductivity > 319.8, Turbidity > 1.005, BloodPressure > 140
+
+## Interpretation:
+
++ This combination represents the highest-risk group outside the low-conductivity split.
+
++ 100% of cases in this node are classified as diseased.
+
+**The pruned model is highly interpretable and highlights clear clinical/environmental risk profiles. ElectricConductivity drives the main separation, while Turbidity and BloodPressure identify subgroups with distinctly different disease risks.**
+
+
+
+## Question 05
+
+## a) Model Structure & Complexity
+
+## Logistic Regression (Linear)
+
++ Uses only linear relationships between predictors and KidneyDisease.
+
++ Simple, highly interpretable, low complexity.
+
+## Polynomial Logistic Regression
+
++ Includes additional polynomial terms to capture non-linear patterns (e.g., squared terms for ElectricConductivity, pH, Turbidity).
+
++ More flexible and complex than the linear model.
+
+## Pruned Classification Tree
+
++ Uses binary splits based on threshold rules (e.g., ElectricConductivity < 319.8).
+
++ Very simple after pruning, with only a few terminal nodes.
+
+## b) Predictive Performance
+
+## Logistic Regression (Linear)
+
++ Moderate accuracy.
+
++ Misses important non-linear patterns, resulting in higher residual deviance.
+
+## Polynomial Logistic Regression
+
++ Shows the best performance of the three.
+
++ Residual deviance drops substantially, and AIC is the lowest.
+
++ Captures curved relationships in the data, improving predictive accuracy.
+
+## Pruned Classification Tree
+
++ Misclassification error around 4.8%, which is reasonable.
+
++ Simpler structure means it performs slightly worse than the polynomial model.
+
+## c) Interpretability
+
+## Logistic Regression (Linear)
+
++ Most interpretable in terms of understanding individual predictor effects.
+
++ Coefficients show clear direction (increase/decrease in risk).
+
+## Polynomial Logistic Regression
+
++ Interpretation is more difficult because polynomial terms distort direct relationships.
+
++ Better accuracy but reduced transparency.
+
+## Pruned Classification Tree
+
++ Easiest to interpret for non-technical audiences.
+
++ Produces clear, rule-based decisions such as:
+“If ElectricConductivity > 319.8 and Turbidity < 1.005, then predicted class = 0.”
+
+## d) Key Predictors Identified
+
+## Logistic Regression (Linear)
+
++ Highlights linear effects, especially from BloodPressure, DissolvedOxygen, and TotalDissolvedSolids.
+
+## Polynomial Logistic Regression
+
++ Strong non-linear effects appear for ElectricConductivity, pH, and Turbidity.
+
++ Shows the most statistically significant set of predictors.
+
+## Pruned Tree
+
++ Emphasizes threshold-based splits.
+
++ The most influential variables are ElectricConductivity, Turbidity, and BloodPressure.
+
+## e) Best Model Selection
+
+## Polynomial Logistic Regression
+
++ Delivers the highest predictive accuracy and best model fit (lowest AIC & deviance).
+
++ Handles non-linear effects effectively.
+
+## Pruned Classification Tree
+
++ Provides the clearest interpretability with simple, easy-to-explain rules.
+
++ Useful for communicating risk profiles.
+
+## Linear Logistic Regression
+
++ Good baseline model but limited due to its inability to capture non-linearity.
+
++ Most transparent but least flexible.
+
+
+## Question 06
+
+**Based on the comparison of all three models (simple logistic regression, polynomial logistic regression, and the pruned decision tree), the final accepted model is the Polynomial Logistic Regression model.**
+
+## Justification
+
++ I chose the polynomial logistic regression model as the final one because it clearly performed the best out of all three. It had the lowest residual deviance and the lowest AIC, which basically means it fits the data more accurately without becoming unnecessarily complicated.
+
++ It also captures the nonlinear relationships in the dataset. Variables like ElectricConductivity, pH, and Turbidity clearly behave in a curved pattern, and the polynomial model was the only one that could properly pick that up.
+
++ I also noticed that several important predictors such as BloodPressure, TotalDissolvedSolids, DissolvedOxygen, and the polynomial terms were strongly significant. This gives me more confidence that the model is actually using meaningful information.
+
++ Compared to the pruned tree, the logistic model feels more stable and reliable. The tree is easy to read, but it only uses a few variables and loses a lot of details. The polynomial model keeps more of the important predictors and gives proper statistical justification for each one.
+
++ Finally, this model also makes sense when I compare it to what I found in Part A. The simple logistic regression was okay, but it was clear that some relationships were not fully captured. The polynomial version fixes that issue and improves the overall performance noticeably.
+
+
+## Question 07
+
+
+## a) Perform Principal Component Analysis
+
+```{r}
+kidney_num <- Kidney[, sapply(Kidney, is.numeric)]
+```
+
+```{r}
+pr.out <- prcomp(kidney_num, scale. = TRUE)
+```
+
++ By default, the prcomp() function centers the variables to have mean zero. By using the option scale=TRUE,
+we scale the variables to have standard deviation one.
+Also, note that we use only numerical variables for PCA
+
+```{r}
+pr.out$center
+```
+
+```{r}
+pr.out$scale
+```
+```{r}
+pr.out$rotation
+```
++ PC1 mainly represents **water-quality variation**, with strong positive loadings from TotalDissolvedSolids, ElectricConductivity, Turbidity, and trace metals. This means PC1 distinguishes patients exposed to cleaner vs more contaminated water environments.
+
++ PC2 represents **patient physiological differences**, driven by Age, BloodPressure, BMI, Cholesterol, and BloodSugar. This component separates older or higher-risk profiles from younger and healthier patients.
+
+
+```{r}
+head(pr.out$x)
+```
++ When examining the PCA score values, patients naturally group into clusters along PC1 and PC2. One cluster shows high pollution and high-risk health markers, another cluster shows low pollution and healthier vitals, and a middle group shows moderate patterns. These clusters were not visible before PCA.
+
+
+```{r}
+summary(pr.out)
+```
++ The PCA shows that PC1 explains about 12% of the variation, and even after several components, the variance only increases gradually. This means the data doesn’t have one strong dominant pattern — the information is spread across many variables.
+
+## b) Standard deviation of each Principal Component
+
+```{r}
+pr.out$sdev
+```
+
+## c) Variance of each Principal Component
+
+```{r}
+pr.var = pr.out$sdev^2
+pr.var
+```
+
+## d) Proportion of Variance Explained (PVE)
+
+```{r}
+pve = pr.var / sum(pr.var)
+pve
+```
+
+## e) Plot: Proportion of Variance Explained
+
+```{r}
+plot(pve, xlab = "Principal Component",
+     ylab = "Proportion of Variance Explained",
+     ylim = c(0,1), type = 'b')
+```
+
+## f) Plot: Cumulative Proportion of Variance Explained
+
+```{r}
+plot(cumsum(pve), xlab = "Principal Component",
+     ylab = "Cumulative Proportion of Variance Explained",
+     ylim = c(0,1), type = 'b')
+```
+
+## g) Draw the biplot and interpret it
+
+```{r}
+biplot(pr.out, scale = 0)
+```
+
++ Total Dissolved Solids, Turbidity, Electric Conductivity and Dissolved Oxygen are highly correlated, while variables like Age and BloodPressure have very little correlation with these chemical measures. Total Dissolved Solids, Turbidity and Electric Conductivity have more contribution to PC1, while BloodPressure and Age have more contribution to PC2.
+
+## h)  Rotate the graph and compare the results
+
+```{r}
+pr.out$rotation = -pr.out$rotation
+pr.out$x = -pr.out$x
+biplot(pr.out, scale = 0)
+```
++  After rotation, the directions of arrows and points are flipped, but the relative distances and relationships remain the same. Rotation does not change the interpretation of the principal components; it only reverses the signs.
+
+
+## Question 08
+
+Going forward, the best strategy is to prioritise and invest in the variables that consistently showed strong predictive value across all analyses—especially Total Dissolved Solids, Turbidity, Dissolved Oxygen, BMI, and Electric Conductivity. These variables carry most of the meaningful variation in the dataset, as confirmed by both the modelling results and the PCA structure.
+
+To further improve model performance, I recommend:
+
++ Feature reduction: Remove or down-weight variables with weak contributions (e.g., those that loaded minimally on PC1 and PC2). This will simplify the model and reduce noise.
+
++ Non-linear modelling focus: Since the polynomial logistic model performed best, future analysis should explore other non-linear approaches (e.g., GAMs, tree-based ensembles) that can better capture the complex patterns found in the PCA.
+
++ Data enhancement: Collect additional samples or improve measurement quality for the influential variables to strengthen the signal and reduce variability.
+
++ Domain interpretation: Because water-quality-related variables dominate PC1, efforts should focus on environmental or chemical factors behind those relationships; this will help refine predictive models and guide practical decision-making.

@@ -1,0 +1,373 @@
+---
+title: "PART A"
+author: "Ritika"
+date: "2025-10-21"
+output:
+  word_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set("~/Downloads")
+```
+
+## Question 2
+
+## 1) Load data
+
+```{r}
+kidney <- read.csv("~/Downloads/KidneyData.csv")
+```
+
+
+## 2) Structure before cleaning
+
+```{r}
+str(kidney)
+```
+## 3)
+
+```{r}
+summary(kidney)
+colSums(is.na(kidney))
+```
+
+## 4) Convert types (categoricals -> factors) per class style
+
+```{r}
+kidney$Gender        <- as.factor(kidney$Gender)
+kidney$SmokingStatus <- as.factor(kidney$SmokingStatus)
+kidney$KidneyDisease <- as.factor(kidney$KidneyDisease)   # target as factor (0/1)
+```
+## If present, remove non-predictive ID:
+
+```{r}
+if ("PatientID" %in% names(kidney)) kidney$PatientID <- NULL
+```
+
+## 5) Handle missing values (simple + acceptable if NA rate is small)
+
+```{r}
+kidney <- na.omit(kidney)
+```
+
+## 6) Train/Test split (aligns with slides; fixed seed for reproducibility)
+
+```{r}
+set.seed(123)
+n   <- nrow(kidney)
+idx <- sample(1:n, size = floor(0.7*n))   # 70/30 split
+train <- kidney[idx, ]
+test  <- kidney[-idx, ]
+```
+
+## 7) AFTER cleaning
+
+```{r}
+str(train)
+```
+
+## Question 3
+
+## Using the cleaned 'train' from Q2
+
+## 1) Basic distributions (key medical variables)
+
+```{r}
+par(mfrow = c(2,2))
+hist(train$Age,             main = "Age",             xlab = "Years")
+hist(train$BloodPressure,   main = "Systolic BP",     xlab = "mmHg")
+hist(train$BloodSugar,      main = "Fasting Blood Sugar", xlab = "mg/dL")
+hist(train$Cholesterol,     main = "Cholesterol",     xlab = "mg/dL")
+par(mfrow = c(1,1))
+```
+## Conclusion
+Age
+The sample spans the adult lifespan fairly evenly (roughly 20–85). No strong skew; distribution looks broadly uniform, so Age should behave well as a continuous predictor.
+
+Systolic BP
+Most observations cluster around 130–160 mmHg, with thin tails toward very low (~50–80) and high (~180–200) values. This suggests many participants are in the pre-/hypertensive range; a few extremes are present but not dominant.
+
+Fasting Blood Sugar
+Clearly right-skewed. The majority lie around 70–150 mg/dL, with a long tail extending to 200–400 mg/dL (hyperglycemic cases). The skew indicates some high-sugar outliers; fine for logistic regression, but note the asymmetry.
+
+Cholesterol
+Also right-skewed. Most values sit in the 150–250 mg/dL band, with a sparse tail up to ~600 mg/dL. Those extreme highs are rare but visible; we’ll keep them and let the model handle them, while watching influence in diagnostics.
+
+
+## 2) Boxplots by disease status (group comparisons)
+
+```{r}
+par(mfrow = c(2,2))
+boxplot(BloodPressure ~ KidneyDisease, data = train,
+        main="BloodPressure by KidneyDisease", xlab="KidneyDisease (0/1)", ylab="mmHg")
+boxplot(BloodSugar ~ KidneyDisease, data = train,
+        main="BloodSugar by KidneyDisease",    xlab="KidneyDisease (0/1)", ylab="mg/dL")
+boxplot(LeadConcentration ~ KidneyDisease, data = train,
+        main="LeadConc by KidneyDisease",      xlab="KidneyDisease (0/1)", ylab="mg/L")
+boxplot(DissolvedOxygen ~ KidneyDisease, data = train,
+        main="DissolvedOxygen by KidneyDisease", xlab="KidneyDisease (0/1)", ylab="mg/L")
+par(mfrow = c(1,1))
+```
+## Conclusion
+
+- BloodPressure by KidneyDisease
+Median BP is higher for cases (1) than controls (0), with a slightly wider IQR for cases. This suggests elevated systolic BP is associated with kidney disease.
+
+- BloodSugar by KidneyDisease
+Cases (1) show a higher median and more high-end outliers (right tail up to ~300–350 mg/dL). Elevated fasting blood sugar appears linked to disease presence.
+
+- LeadConcentration by KidneyDisease
+The median and spread are higher for cases (1), indicating greater lead exposure among diseased patients. Environmental lead may contribute to risk.
+
+- DissolvedOxygen by KidneyDisease
+Median DO is lower for cases (1), and the distribution is shifted downward relative to controls. Lower water oxygenation aligns with higher disease incidence
+
+
+## 3) Categorical breakdowns (barplots)
+
+```{r}
+par(mfrow = c(1,2))
+tab_g <- table(train$Gender, train$KidneyDisease)
+barplot(tab_g, beside=TRUE, legend=TRUE, main="Gender vs KidneyDisease",
+        xlab="Gender", ylab="Count")
+tab_s <- table(train$SmokingStatus, train$KidneyDisease)
+barplot(tab_s, beside=TRUE, legend=TRUE, main="SmokingStatus vs KidneyDisease",
+        xlab="SmokingStatus", ylab="Count")
+par(mfrow = c(1,1))
+```
+## Conclusion
+
++ Gender vs KidneyDisease (barplot)
+Counts are higher for the disease group (1) overall (because the class is larger). Within each disease class, Female and Male counts are fairly similar, with perhaps a slight female tilt among cases. Visually, no strong gender imbalance jumps out; kept Gender in the model and let logistic regression test its significance.
+
++ SmokingStatus vs KidneyDisease (barplot)
+For both classes (0 and 1), the counts for Current / Former / Never look very similar. That suggests no obvious association by eye; again, kept SmokingStatus as a predictor and rely on the model’s p-values/odds ratios to decide.
+
+
+## 4) Correlations among numeric predictors
+
+```{r}
+num_cols <- names(train)[sapply(train, is.numeric)]
+cor_mat  <- cor(train[, num_cols])
+print(round(cor_mat, 2))
+```
+
+## 5) Group summaries
+
+```{r}
+summary(train[, sapply(train, is.numeric)])
+```
+
+## Question 4. LOGISTIC REGRESSION
+
+## 1) Model Specification and Initial Estimation (using all predictators)
+
+```{r}
+m1 <- glm(KidneyDisease ~ Age + Gender + BloodPressure + BloodSugar + Cholesterol + BMI +
+  SmokingStatus + ElectricConductivity + pH + DissolvedOxygen + Turbidity +
+  TotalDissolvedSolids + NitriteLevel + NitrateLevel + LeadConcentration +
+  ArsenicConcentration + Humidity, 
+  data = train, family = binomial)
+summary(m1)
+
+```
+
+## Conclusion
+
+Significant predictors (p < 0.05):
+
++ BloodPressure Beta = +0.0380, p = 0.0019, means higher BP which leads to higher odds of disease.
+
++ ElectricConductivity Beta = −0.0415, p approx. = 1.4e−8, means higher EC leads to lower odds.
+
++ pH Beta = −0.889, p = 0.027, means higher pH leads to lower odds.
+
++ DissolvedOxygen Beta = −0.661, p = 0.006, means more DO leads to lower odds.
+
++ Turbidity β = +3.684, p approx = 0.00023, means murkier water leads to higher odds.
+
++ TotalDissolvedSolids Beta = −0.0333, p approx = 0.00043 means higher TDS leads to lower odds.
+
+Borderline (0.05–0.10):
+
++ SmokingStatusFormer Beta = +0.974, p = 0.081, Former smokers show higher odds of kidney disease, but this effect is not statistically significant at 5% (p = 0.081). I therefore, treat it as weak evidence.
+
+Not significant (p >= 0.10) in this full model:
++ Age, GenderMale, BloodSugar, Cholesterol, BMI, SmokingStatusNever, NitriteLevel, NitrateLevel, LeadConcentration, ArsenicConcentration, Humidity.
+(Arsenic has a huge Standard Error which means it is not reliable; likely no effect after adjusting for others.)
+
++ Fit stats: Null deviance = 347.49 → Residual deviance = 168.49; AIC = 206.49.
+(Big deviance drop; model explains a lot of variation vs. intercept-only.)
+
+
+## 2) Model Simplification and Predictor Screening Using drop1()
+
+```{r}
+drop1(m1, test = "Chisq")
+
+```
+## Conclusion
+
+The drop1 analysis shows that Blood Pressure, Electric Conductivity, pH, Dissolved Oxygen, Turbidity, and Total Dissolved Solids significantly improve the model fit (p < 0.05). Smoking Status shows a borderline effect (p ≈ 0.07), while the remaining predictors contribute little (p > 0.05) and can be considered for removal during model refinement.
+
+
+## 3a) Iterative Model Refinement (Manual Term Removal)
+
+
+```{r}
+m2 <- update(m1, . ~ . - Gender)
+summary(m2)
+drop1(m2, test = "Chisq")
+```
++ After removing Gender, single-term deletion still identifies Cholesterol as the least useful predictor (p approx. = 0.92), so removing it and re-evaluate.
+
+## 3b) 
+
+```{r}
+m3 <- update(m2, . ~ . - Cholesterol)
+summary(m3)
+drop1(m3, test = "Chisq")
+
+```
+
++ After removing Cholesterol, the single-term deletion shows LeadConcentration contributes least (p approx = 0.84), so removing it and reassessing with drop1().
+
+## 3c)
+
+```{r}
+m4 <- update(m3, . ~ . - LeadConcentration)
+summary(m4)
+drop1(m4, test = "Chisq")
+
+```
++ After removing LeadConcentration, the drop1() results showed NitrateLevel had the largest p-value (approx = 0.83), which means it had minimal impact on predicting kidney disease. Therefore, removing it next to further refine the model.
+
+
+## 3d) 
+
+```{r}
+m5 <- update(m4, . ~ . - NitrateLevel)
+summary(m5)
+drop1(m5, test = "Chisq")
+```
++ After dropping NitrateLevel, the drop1() results showed NitriteLevel also had a very high p-value (approx = 0.81), indicating it has little to no influence on kidney disease prediction. Hence, removing next to streamline the model and retain only meaningful predictors.
+
+
+## 3e)
+
+```{r}
+m6 <- update(m5, . ~ . - NitriteLevel)
+summary(m6)
+drop1(m6, test = "Chisq")
+```
++ After reviewing the updated drop1() results, BloodSugar had the highest p-value (approx. = 0.50), suggesting it contributes very little to predicting kidney disease. Therefore, removing it to simplify the model while keeping only impactful predictors.
+
+
+## 3f)
+
+```{r}
+m7 <- update(m6, . ~ . - BloodSugar)
+summary(m7)
+drop1(m7, test = "Chisq")
+```
++ After removing BloodSugar, drop1() shows ArsenicConcentration has the largest p-value (approx. =0.45), so I removed it next to keep only impactful predictors.
+
+## 3g)
+
+```{r}
+m8 <- update(m7, . ~ . - ArsenicConcentration)
+summary(m8)
+drop1(m8, test = "Chisq")
+```
++ After removing ArsenicConcentration, the drop1() table shows Humidity has the largest p-value (approx. = 0.41), so  dropping Humidity next to continue simplifying the model.
+
+
+## 3h)
+
+```{r}
+m9 <- update(m8, . ~ . - Humidity)
+summary(m9)
+drop1(m9, test = "Chisq")
+```
+
++ After removing Humidity, the drop1() results indicate BMI has the highest p-value (approx = 0.36), so  removing BMI next to continue simplifying the model.
+
+
+## 3i)
+
+```{r}
+m10 <- update(m9, . ~ . - BMI)
+summary(m10)
+drop1(m10, test = "Chisq")
+```
+
++ After removing BMI, the drop1() output shows Age has the largest p-value (≈ 0.27), so removing Age next to retain only impactful predictors.
+
+
+## 3j)
+
+```{r}
+m11 <- update(m10, . ~ . - Age)
+summary(m11)
+drop1(m11, test = "Chisq")
+```
+
++ Only SmokingStatus remains non-significant (p approx. = 0.10), so removing it to obtain a fully significant, parsimonious model.
+
+## 3k)
+
+```{r}
+final_mod <- update(m8, . ~ . - SmokingStatus)  
+summary(final_mod)
+
+```
+## 3l) Effect Sizes — Odds Ratios (exp(coef)) and 95% Confidence Intervals
+
+
+```{r}
+round(exp(confint.default(final_mod)), 3)
+```
+## Interpretation
+
++ Blood Pressure (OR = 1.036, 95% CI: 1.013–1.060): A one-unit increase in blood pressure is associated with a 3.6% increase in the odds of developing kidney disease.
+
++ Electric Conductivity (OR = 0.962, 95% CI: 0.949–0.975): Each additional unit of electrical conductivity is linked to a 3.8% decrease in the odds of kidney disease, indicating a protective effect.
+
++ pH (OR = 0.447, 95% CI: 0.208–0.962): Higher pH levels are associated with lower odds of kidney disease, suggesting that more neutral or basic water conditions reduce risk.
+
++ Dissolved Oxygen (OR = 0.523, 95% CI: 0.336–0.816): For every one-unit increase in dissolved oxygen, the odds of kidney disease decrease by about 48%, showing a strong protective influence.
+
++ Turbidity (OR = 36.21, 95% CI: 5.39–243.34): Increased turbidity significantly raises the odds of kidney disease, indicating that poor water clarity is a major risk factor.
+
++ Total Dissolved Solids (OR = 0.967, 95% CI: 0.951–0.984): Higher concentrations of total dissolved solids slightly reduce the odds of kidney disease by around 3.3%.
+
++ Age, BMI, and Humidity: The confidence intervals include 1, meaning their effects are not statistically significant in this model.
+
+## 3m) Test-set evaluation
+
+```{r}
+p  <- predict(final_mod, newdata = test, type = "response")
+y  <- ifelse(p > 0.5, 1, 0)
+cm <- table(Predicted = y, Actual = test$KidneyDisease)
+acc <- mean(y == as.numeric(as.character(test$KidneyDisease)))
+cm; acc
+
+```
+## Interpretation
+
+The final logistic regression model achieves an accuracy of 84% on the test dataset, indicating strong predictive performance. Out of 150 test observations, the model correctly classified 126 cases.
+The confusion matrix shows 10 false negatives (actual disease missed) and 14 false positives (predicted disease where it was absent).
+Overall, the model demonstrates reliable discrimination between individuals with and without kidney disease, suggesting good generalization ability on unseen data.
+
+
+## Question 5
+
+## 5) Final resultant model
+
+```{r}
+coef(final_mod)
+```
+
+
