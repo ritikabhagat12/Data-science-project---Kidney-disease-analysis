@@ -2,7 +2,7 @@
 
 A two-part statistical modelling project that combines clinical and water-quality data to identify the strongest risk factors for kidney disease and to compare three modelling approaches: linear logistic regression, polynomial logistic regression, and a cross-validated pruned classification tree. Includes Principal Component Analysis to map the latent structure of the predictor space.
 
-**Author:** Ritika Bhagat — Master of Business Analytics, Western Sydney University
+**Author:** Ritika Bhagat-Master of Business Analytics, Western Sydney University
 **Course context:** COMP 7006 Data Science (Q4 2025), Master of Business Analytics
 **Stack:** R · `glm` · `tree` · `prcomp` · base graphics
 
